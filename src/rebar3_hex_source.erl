@@ -3,7 +3,7 @@
 
 -include("rebar3_hex.hrl").
 
--export([add/3, decode/1, valid_path/1]).
+-export([add/3]).
 
 add(#{name := ?DEFAULT_HEX_REPO} = Repo, App, Meta) ->
     Keys = [api_url, api_repository, api_organization, repo_organization],
@@ -14,7 +14,7 @@ add(#{name := ?DEFAULT_HEX_REPO} = Repo, App, Meta) ->
 add(_, _, Meta) ->
     Meta.
 
-source(App, #{<<"version">> := Version, <<"files">> := Files} = Meta) ->
+source(App, #{<<"version">> := Version} = Meta) ->
     Hex = rebar_app_info:get(App, hex, []),
     ExDoc = rebar_app_info:get(App, ex_doc, []),
     Docs = docs_options(ExDoc),
@@ -50,7 +50,8 @@ source(App, #{<<"version">> := Version, <<"files">> := Files} = Meta) ->
                     Explicit -> Explicit
                 end,
             Directory = option(source_directory, Opts),
-            source_fields(Meta1, Root, Ref, Directory, rebar_app_info:dir(App), Files);
+            Meta2 = put(<<"source_ref">>, Ref, Meta1#{<<"source_url">> => Root}),
+            put(<<"source_directory">>, Directory, Meta2);
         false ->
             Meta1
     end.
@@ -62,37 +63,7 @@ ex_doc_provider(Hex) ->
         _ -> false
     end.
 
-source_fields(Meta, Root, Ref, Directory, Dir, Files) ->
-    Checkout =
-        case route(Root) of
-            undefined -> #{};
-            _ -> rebar3_hex_git:checkout(Dir, Root, Ref, Files)
-        end,
-    SrcDir = fallback(Directory, maps:get(directory, Checkout, undefined)),
-    Revision = fallback(Ref, maps:get(sha, Checkout, undefined)),
-    WithRef = put(<<"source_ref">>, Revision, Meta#{<<"source_url">> => Root}),
-    Fields = put(<<"source_directory">>, SrcDir, WithRef),
-    %% A custom pattern may point at a different revision or directory.
-    case Checkout of
-        #{sha := _, directory := SrcDir, tree := Tree} ->
-            Pattern = maps:get(<<"source_url_pattern">>, Meta, undefined),
-            case Pattern =:= undefined orelse Pattern =:= file_pattern(Root, Revision, SrcDir) of
-                true ->
-                    put(
-                        <<"source_paths">>, rebar3_hex_source_paths:entries(Dir, Files, SrcDir, Tree), Fields
-                    );
-                false ->
-                    Fields
-            end;
-        _ ->
-            Fields
-    end.
-
-fallback(undefined, Value) -> Value;
-fallback(Value, _) -> Value.
-
 put(_, undefined, Meta) -> Meta;
-put(_, [], Meta) -> Meta;
 put(Key, Value, Meta) -> Meta#{Key => Value}.
 
 %% ExDoc also accepts an external configuration file. Read Erlang terms only.
@@ -174,15 +145,6 @@ route(Repo, Route, Subgroups) ->
         match -> list_to_binary(Route);
         nomatch -> undefined
     end.
-
-file_pattern(Root, Ref, Directory) ->
-    Route = route(Root),
-    Prefix =
-        case Directory of
-            undefined -> <<>>;
-            _ -> <<(uri_string:quote(Directory, "/"))/binary, "/">>
-        end,
-    <<Root/binary, Route/binary, (uri_string:quote(Ref, "/"))/binary, "/", Prefix/binary, "%{path}">>.
 
 pattern(undefined) ->
     undefined;

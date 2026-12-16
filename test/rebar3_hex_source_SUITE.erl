@@ -14,10 +14,7 @@ all() ->
         build_destination,
         private_package,
         invalid_metadata,
-        checkout,
-        copied_readme,
-        tagged_app,
-        path_limits
+        application_links
     ].
 
 ex_doc(Config) ->
@@ -140,113 +137,14 @@ invalid_metadata(Config) ->
         ]
     ).
 
-checkout(Config) ->
+application_links(Config) ->
     {State, Repo, App} = stub(Config, "demo"),
-    Dir = rebar_app_info:dir(App),
     AppSrc = rebar_app_info:app_file_src(App),
     {ok, [{application, Name, Details}]} = file:consult(AppSrc),
     put_links(AppSrc, Name, Details, [{"GitHub", "https://github.com/acme/demo.git/"}]),
-    write(
-        Dir,
-        "README.md",
-        "[examples](./my%20examples/?q#part) <a href='src'>source</a>\n"
-        "[bad](%2fother) [missing](nowhere) [file](src/demo.erl)"
-    ),
-    write(Dir, "my examples/example.erl", ""),
-    write(Dir, "other/example.erl", ""),
-    Sha = init_git(Dir),
-    Meta = metadata(State, Repo, App),
-    ?assertMatch(
-        #{
-            <<"source_url">> := ?URL,
-            <<"source_ref">> := Sha,
-            <<"source_paths">> := [
-                [<<"README.md">>, <<"my examples">>, <<"my examples">>, <<"directory">>],
-                [<<"README.md">>, <<"src">>, <<"src">>, <<"directory">>]
-            ]
-        },
-        Meta
-    ),
-    ?assertEqual(Meta, metadata(State, Repo, App)),
-    write(Dir, "src/demo.erl", "changed"),
     ?assertEqual(#{<<"source_url">> => ?URL}, source_fields(metadata(State, Repo, App))),
     put_links(AppSrc, Name, Details, [{"GitHub", ?URL}, {"Source", "https://github.com/other/demo"}]),
     ?assertEqual(#{}, source_fields(metadata(State, Repo, App))).
-
-copied_readme(Config) ->
-    {State, Repo, App} = stub(Config, "subdir"),
-    Dir = rebar_app_info:dir(App),
-    Root = filename:dirname(Dir),
-    Text = "[test](subdir/src/subdir.erl) ![logo](assets/logo.png) [more](assets)",
-    write(Root, "README.md", Text),
-    write(Root, "assets/logo.png", "logo"),
-    Sha = init_git(Root),
-    write(Dir, "README.md", Text),
-    App1 = rebar_app_info:set(App, hex, [{source_url, ?URL}]),
-    ?assertMatch(
-        #{
-            <<"source_ref">> := Sha,
-            <<"source_directory">> := <<"subdir">>,
-            <<"source_paths">> := [
-                [_, <<"assets">>, <<"assets">>, <<"directory">>],
-                [_, <<"assets/logo.png">>, <<"assets/logo.png">>, <<"file">>],
-                [_, <<"subdir/src/subdir.erl">>, <<"subdir/src/subdir.erl">>, <<"file">>]
-            ]
-        },
-        metadata(State, Repo, App1)
-    ),
-    App2 = rebar_app_info:set(App, hex, [{source_url, ?URL}, {source_ref, "missing-tag"}]),
-    ?assertEqual(
-        #{
-            <<"source_url">> => ?URL,
-            <<"source_ref">> => <<"missing-tag">>,
-            <<"source_directory">> => <<"subdir">>
-        },
-        source_fields(metadata(State, Repo, App2))
-    ),
-    git(Root, "remote set-url origin git@github.com:someone/else.git"),
-    ?assertEqual(#{<<"source_url">> => ?URL}, source_fields(metadata(State, Repo, App1))).
-
-tagged_app(Config) ->
-    {State, Repo, App} = stub(Config, "child"),
-    Dir = rebar_app_info:dir(App),
-    Root = filename:dirname(Dir),
-    write(Root, "examples/demo.erl", ""),
-    write(Dir, "README.markdown", "[see][example]\n[example]: ../examples\n"),
-    init_git(Root),
-    git(Root, "tag v0.1.0"),
-    Docs = [{source_url, ?URL}, {source_url_pattern, <<?URL/binary, "/blob/v0.1.0/child/%{path}">>}],
-    App1 = rebar_app_info:set(App, ex_doc, Docs),
-    ?assertMatch(
-        #{
-            <<"source_ref">> := <<"v0.1.0">>,
-            <<"source_directory">> := <<"child">>,
-            <<"source_paths">> := [
-                [<<"README.markdown">>, <<"../examples">>, <<"examples">>, <<"directory">>]
-            ]
-        },
-        metadata(State, Repo, App1)
-    ),
-    Different = rebar_app_info:set(App1, hex, [{source_url_pattern, "https://example.org/other/%{path}"}]),
-    ?assertNot(maps:is_key(<<"source_paths">>, metadata(State, Repo, Different))).
-
-path_limits(Config) ->
-    Dir = ?config(priv_dir, Config),
-    Doc = <<"README.md">>,
-    Files = [Doc, <<"README.markdown">>],
-    Tree = maps:from_list([{integer_to_binary(I), {<<"040000">>, <<>>}} || I <- lists:seq(1, 257)]),
-    write(Dir, "README.markdown", "[test](1)"),
-    write(Dir, Doc, "[test](2) [test](/2)"),
-    ?assertMatch(
-        [[Doc, <<"2">>, <<"2">>, <<"directory">>]],
-        rebar3_hex_source_paths:entries(Dir, Files, undefined, Tree)
-    ),
-    write(Dir, Doc, [io_lib:format("[test](~p)", [I]) || I <- lists:seq(1, 257)]),
-    ?assertEqual([], rebar3_hex_source_paths:entries(Dir, Files, undefined, Tree)),
-    Long = [<<(binary:copy(<<"a">>, 180))/binary, (integer_to_binary(I))/binary>> || I <- lists:seq(1, 50)],
-    LongTree = maps:from_list([{Path, {<<"040000">>, <<>>}} || Path <- Long]),
-    write(Dir, Doc, [["[test](", Path, ")"] || Path <- Long]),
-    ?assertEqual([], rebar3_hex_source_paths:entries(Dir, Files, undefined, LongTree)).
 
 stub(Config, Name) ->
     {State, _, App} = test_utils:make_stub(#{
@@ -273,19 +171,3 @@ source_fields(Meta) ->
 
 put_links(Path, Name, Details, Links) ->
     ec_file:write_term(Path, {application, Name, lists:keyreplace(links, 1, Details, {links, Links})}).
-
-write(Dir, Name, Text) ->
-    Path = filename:join(Dir, Name),
-    ok = filelib:ensure_dir(Path),
-    ok = file:write_file(Path, Text).
-
-init_git(Dir) ->
-    git(Dir, "init -q"),
-    git(Dir, "remote add origin git@github.com:acme/demo.git"),
-    git(Dir, "add -f ."),
-    git(Dir, "-c user.email=test@example.com -c user.name=test commit -qm initial"),
-    list_to_binary(string:trim(git(Dir, "rev-parse HEAD"))).
-
-git(Dir, Args) ->
-    {ok, Output} = rebar_utils:sh("git " ++ Args, [{cd, Dir}, return_on_error]),
-    Output.

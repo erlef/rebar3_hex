@@ -95,8 +95,8 @@
 %% <h2> Source links on Hex.pm </h2>
 %%
 %% Hex.pm uses the source repository to resolve relative links and images in a package's
-%% README and other package pages. For example, a link to an examples directory can point
-%% to the directory at the release tag even when the package doesn't include it.
+%% README and other package pages. A link to `examples/demo.erl' can point to the
+%% file at the release tag even if the package doesn't include it.
 %%
 %% If you use rebar3_ex_doc, the package builder reads the source URL, directory and URL
 %% pattern from `ex_doc' in `rebar.config'. It uses the same tag as rebar3_ex_doc:
@@ -125,12 +125,7 @@
 %% revision or directory under `hex', set any custom URL pattern there too.
 %%
 %% Without a configured URL, the builder looks for one unambiguous repository in the
-%% application's `links'. For public Hex.pm packages it can infer the application
-%% directory from a matching Git checkout. If the packaged inputs match the commit,
-%% it can also record a missing revision and identify directory links and links in
-%% copied READMEs. Push the commit or tag before publishing. The builder doesn't
-%% contact the remote to check that the revision exists there. Building from a
-%% source archive without Git can produce a different package checksum.
+%% application's `links'.
 %%
 %% <h2> Command line options </h2>
 %%
