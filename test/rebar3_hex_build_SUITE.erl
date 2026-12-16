@@ -22,8 +22,8 @@ all() ->
 
 create_package_test(Config) ->
     StubConfig = #{type => app, dir => data_dir(Config), name => "valid"},
-    {State, _Repo, App} = test_utils:make_stub(StubConfig),
-    {ok, #{tarball := Tarball} = Package} = rebar3_hex_build:create_package(State, App),
+    {State, Repo, App} = test_utils:make_stub(StubConfig),
+    {ok, #{tarball := Tarball} = Package} = rebar3_hex_build:create_package(State, Repo, App),
     ?assert(maps:is_key(tarball, Package)),
     ?assert(maps:is_key(version, Package)),
     ?assert(maps:is_key(files, Package)),
@@ -52,23 +52,23 @@ create_package_test(Config) ->
 
 create_package_with_git_deps_test(Config) ->
     StubConfig = #{type => app, dir => data_dir(Config), name => "valid", profile => with_git_deps},
-    {State, _Repo, App} = test_utils:make_stub(StubConfig),
-    {error, _} = rebar3_hex_build:create_package(State, App).
+    {State, Repo, App} = test_utils:make_stub(StubConfig),
+    {error, _} = rebar3_hex_build:create_package(State, Repo, App).
 
 create_package_no_lock_file(Config) ->
     StubConfig = #{type => app, dir => data_dir(Config), name => "no_lock_file", profile => no_lock_file},
-    {State, _Repo, App} = test_utils:make_stub(StubConfig),
-    ?assertError({error, {rebar3_hex_build, {create_package, no_lock_file, _Profiles}}}, rebar3_hex_build:create_package(State, App)).
+    {State, Repo, App} = test_utils:make_stub(StubConfig),
+    ?assertError({error, {rebar3_hex_build, {create_package, no_lock_file, _Profiles}}}, rebar3_hex_build:create_package(State, Repo, App)).
 
 create_package_with_binary_versions(Config) ->
     StubConfig = #{type => app, dir => data_dir(Config), name => "valid", profile => with_binary_versions},
-    {State, _Repo, App} = test_utils:make_stub(StubConfig),
-    {ok, _} = rebar3_hex_build:create_package(State, App).
+    {State, Repo, App} = test_utils:make_stub(StubConfig),
+    {ok, _} = rebar3_hex_build:create_package(State, Repo, App).
 
 create_package_with_alias_deps(Config) ->
     StubConfig = #{type => app, dir => data_dir(Config), name => "valid", profile => with_alias_deps},
-    {State, _Repo, App} = test_utils:make_stub(StubConfig),
-    {ok, _} = rebar3_hex_build:create_package(State, App).
+    {State, Repo, App} = test_utils:make_stub(StubConfig),
+    {ok, _} = rebar3_hex_build:create_package(State, Repo, App).
 
 create_docs_test(Config) ->
     StubConfig = #{type => app, dir => data_dir(Config), name => "valid"},

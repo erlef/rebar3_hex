@@ -92,6 +92,46 @@
 %%   {links, [{"GitHub", "https://github.com/my_name/myapp"}]}]}.
 %% '''
 %%
+%% <h2> Source links on Hex.pm </h2>
+%%
+%% Hex.pm uses the source repository to resolve relative links and images in a package's
+%% README and other package pages. For example, a link to an examples directory can point
+%% to the directory at the release tag even when the package doesn't include it.
+%%
+%% If you use rebar3_ex_doc, the package builder reads the source URL, directory and URL
+%% pattern from `ex_doc' in `rebar.config'. It uses the same tag as rebar3_ex_doc:
+%% `v1.2.3' for version `1.2.3', or `1.2.3' if the inline `ex_doc' options set
+%% `prefix_ref_vsn_with_v' to false.
+%% The package builder also reads external Erlang `.config' files. For an Elixir
+%% script or a version of rebar3_ex_doc that warns about `source_directory', set
+%% the relevant options under `hex'.
+%%
+%% You can set these options under `hex' with any documentation provider, with
+%% `--doc-dir' or without publishing documentation. For example:
+%%
+%% ```
+%% {hex, [{doc, edoc},
+%%        {source_url, <<"https://github.com/acme/project">>},
+%%        {source_ref, <<"release/1">>},
+%%        {source_directory, <<"apps/myapp">>}]}.
+%% '''
+%%
+%% All source options are optional. Use the repository root for `source_url', a branch,
+%% tag or commit for `source_ref' and the application path relative to the repository root
+%% for `source_directory'. For a custom file URL, set `source_url_pattern' to a complete
+%% HTTPS URL such as `https://code.example.org/project/files/main/%{path}'.
+%% Options under `hex' take precedence. Setting a different repository there also
+%% prevents inheriting the other repository's ExDoc settings. If you specify a
+%% revision or directory under `hex', set any custom URL pattern there too.
+%%
+%% Without a configured URL, the builder looks for one unambiguous repository in the
+%% application's `links'. For public Hex.pm packages it can infer the application
+%% directory from a matching Git checkout. If the packaged inputs match the commit,
+%% it can also record a missing revision and identify directory links and links in
+%% copied READMEs. Push the commit or tag before publishing. The builder doesn't
+%% contact the remote to check that the revision exists there. Building from a
+%% source archive without Git can produce a different package checksum.
+%%
 %% <h2> Command line options </h2>
 %%
 %% <ul>
@@ -111,7 +151,7 @@
 
 -module(rebar3_hex_build).
 
--export([create_package/2, create_docs/3, create_docs/4]).
+-export([create_package/3, create_docs/3, create_docs/4]).
 
 -include("rebar3_hex.hrl").
 
@@ -174,8 +214,10 @@ init(State) ->
 %% @private
 -spec do(rebar_state:t()) -> {ok, rebar_state:t()}.
 do(State) ->
-    Task = rebar3_hex:task_state(State, get_repo(State)),
-    handle_task(Task).
+    case get_repo(State) of
+        {ok, Repo} -> handle_task(rebar3_hex:task_state(State, Repo));
+        {error, Reason} -> ?RAISE(Reason)
+    end.
 
 get_repo(State) ->
      {Args, _} = rebar_state:command_parsed_args(State),
@@ -273,8 +315,8 @@ handle_task(#{state := State, repo := Repo, apps := [App], args := #{task := doc
             ?RAISE({build_docs, Error})
     end;
 
-handle_task(#{state := State, apps := [App], args := #{task := package} = Args}) ->
-    case create_package(State, App) of
+handle_task(#{state := State, repo := Repo, apps := [App], args := #{task := package} = Args}) ->
+    case create_package(State, Repo, App) of
         {ok, Pkg} ->
             AbsDir = write_or_unpack(App, Pkg, Args),
             rebar3_hex_io:say("Your package contents can be inspected at ~ts", [AbsDir]),
@@ -284,7 +326,7 @@ handle_task(#{state := State, apps := [App], args := #{task := package} = Args})
     end;
 
 handle_task(#{state := State, repo := Repo, apps := [App], args := Args}) ->
-    case create_package(State, App) of
+    case create_package(State, Repo, App) of
         {ok, Pkg} ->
             AbsOutput = write_or_unpack(App, Pkg, Args),
             rebar3_hex_io:say("Your package tarball is available at ~ts", [AbsOutput]),
@@ -359,7 +401,7 @@ lock_file_exists(State) ->
   filelib:is_regular(LockFile).
 
 %% @private
-create_package(State, App) ->
+create_package(State, Repo, App) ->
     Name = rebar_app_info:name(App),
     Version = rebar3_hex_app:vcs_vsn(State, App),
     {application, _, AppDetails} = rebar3_hex_file:update_app_src(App, Version),
@@ -394,13 +436,14 @@ create_package(State, App) ->
                 {<<"build_tools">>, binarify(BuildTools)}
             ],
             OptionalFiltered = [{Key, Value} || {Key, Value} <- Optional, Value =/= []],
-            Metadata = maps:from_list([
+            Metadata0 = maps:from_list([
                 {<<"name">>, PkgName},
                 {<<"version">>, binarify(Version)},
                 {<<"requirements">>, maps:from_list(Deps1)}
                 | OptionalFiltered
             ]),
 
+            Metadata = rebar3_hex_source:add(Repo, App, Metadata0),
             case create_package_tarball(Metadata, PackageFiles, AppDir) of
                 {error, _} = Err ->
                     Err;
