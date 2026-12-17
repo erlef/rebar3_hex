@@ -13,6 +13,10 @@
 %% By default this provider will build both a package tarball and docs tarball. Before attempting to
 %% publish your package see the section below on documentation. 
 %%  
+%% For relative links and images on public Hex.pm package pages, see
+%% <a href="rebar3_hex_build.html">the source link settings for rebar3 hex build</a>.
+%% The same settings apply to package-only publishes.
+%%
 %% <h2> Publishing Documentation </h2>
 %% 
 %% By default rebar3_hex will not generate or publish docs. You must add a doc provider to your the hex config in either
@@ -451,7 +455,7 @@ publish_package(State, Repo, App, Args) ->
 %% the docs publish and the approval wait reuse the same credentials.
 do_publish_package(State, Repo, App, Args) ->
     assert_valid_app(State, App),
-    Package = create_package(State, App),
+    Package = create_package(State, Repo, App),
     maybe_print_checkouts_warnings(App, Package),
     print_package_info(Package, Repo),
     maybe_say_coc(Repo),
@@ -484,8 +488,8 @@ do_publish_package(State, Repo, App, Args) ->
             abort
     end.
 
-create_package(State, App) ->
-    case rebar3_hex_build:create_package(State, App) of
+create_package(State, Repo, App) ->
+    case rebar3_hex_build:create_package(State, Repo, App) of
         {ok, Package} ->
             Package;
         Err ->
