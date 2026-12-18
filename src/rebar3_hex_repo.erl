@@ -52,6 +52,14 @@
 %% <ul>
 %%  <li>`--public-key PATH' - Path to public key PEM file</li>
 %%  <li>`--fetch-public-key HASH' - Fetch public key from repository and verify SHA256 fingerprint</li>
+%%  <li>`--root-key PATH' - Path to a root public key of the repository, an ECDSA P-256 or P-384
+%%  public key in the PEM format. rebar3 then verifies the registry with the key lists of the
+%%  repository, which the root keys sign, instead of with a single public key. Give the option
+%%  one time for each root key. You cannot combine it with `--public-key' or
+%%  `--fetch-public-key'. An organization repository (`NAME:ORGANIZATION') uses the root keys
+%%  of the repository `NAME'. Needs rebar3 3.28.1 or later.</li>
+%%  <li>`--root-threshold N' - How many of the root keys have to sign the intermediate key list
+%%  of the repository, from 1 to the number of root keys. The default is 1.</li>
 %%  <li>`--auth-key KEY' - API key for repository access</li>
 %%  <li>`--oauth-exchange' / `--no-oauth-exchange' - Enable/disable OAuth token exchange</li>
 %%  <li>`--oauth-exchange-url URL' - Custom OAuth exchange endpoint</li>
@@ -65,6 +73,7 @@
 %% $ rebar3 hex repo add myrepo https://myrepo.example.com
 %% $ rebar3 hex repo add myrepo https://myrepo.example.com --auth-key SECRET
 %% $ rebar3 hex repo set myrepo --auth-key NEWKEY
+%% $ rebar3 hex repo add myrepo https://myrepo.example.com --root-key root1.pem --root-key root2.pem --root-threshold 2
 %% $ rebar3 hex repo show myrepo
 %% $ rebar3 hex repo remove myrepo
 %% $ rebar3 hex repo list
@@ -108,6 +117,9 @@ init(State) ->
                 "Options for add/set:\n"
                 "  --public-key PATH      Path to public key PEM file\n"
                 "  --fetch-public-key HASH  Fetch and verify public key (SHA256:...)\n"
+                "  --root-key PATH        Path to a root public key PEM file (ECDSA P-256 or P-384).\n"
+                "                         Give the option one time for each root key\n"
+                "  --root-threshold N     Number of root keys that have to sign (default: 1)\n"
                 "  --auth-key KEY         API key for repository access\n"
                 "  --oauth-exchange       Enable OAuth token exchange (default for hexpm)\n"
                 "  --no-oauth-exchange    Disable OAuth token exchange\n"
@@ -117,6 +129,7 @@ init(State) ->
                 "  rebar3 hex repo add myrepo https://myrepo.example.com\n"
                 "  rebar3 hex repo add myrepo https://myrepo.example.com --auth-key SECRET\n"
                 "  rebar3 hex repo set myrepo --auth-key NEWKEY\n"
+                "  rebar3 hex repo add myrepo https://myrepo.example.com --root-key root.pem\n"
                 "  rebar3 hex repo show myrepo\n"
                 "  rebar3 hex repo remove myrepo\n"
                 "  rebar3 hex repo list\n"},
@@ -125,6 +138,11 @@ init(State) ->
              "Path to public key PEM file"},
             {fetch_public_key, undefined, "fetch-public-key", string,
              "Fetch public key from repository and verify SHA256 fingerprint"},
+            {root_key, undefined, "root-key", string,
+             "Path to a root public key PEM file, an ECDSA P-256 or P-384 key. "
+             "Give the option one time for each root key"},
+            {root_threshold, undefined, "root-threshold", integer,
+             "Number of root keys that have to sign the intermediate key list (default: 1)"},
             {auth_key, undefined, "auth-key", string,
              "API key for repository access"},
             {oauth_exchange, undefined, "oauth-exchange", boolean,
@@ -211,6 +229,21 @@ format_error({invalid_fingerprint_format, Fingerprint}) ->
                   "Expected format: SHA256:<base64>", [Fingerprint]);
 format_error(fetch_public_key_requires_url) ->
     "Cannot fetch public key: repository URL not set. Use --url or add URL first.";
+format_error({invalid_root_key, Path, not_a_root_key}) ->
+    io_lib:format("Root key ~ts is not an ECDSA P-256 or P-384 public key in the PEM format", [Path]);
+format_error({invalid_root_key, Path, Reason}) ->
+    io_lib:format("Failed to read root key from ~ts: ~p", [Path, Reason]);
+format_error({root_key_conflict, Option, Other}) ->
+    io_lib:format("--~ts cannot be combined with --~ts", [Option, Other]);
+format_error({root_key_organization, Option, Parent}) ->
+    io_lib:format("An organization repository uses the root keys of its repository. "
+                  "Use 'hex repo set ~ts --~ts' instead.", [Parent, Option]);
+format_error(root_threshold_requires_root_keys) ->
+    "--root-threshold needs a repository with root keys. Give them with --root-key PATH.";
+format_error({invalid_root_threshold, Threshold, Max}) ->
+    io_lib:format("Invalid root threshold: ~p~n"
+                  "The threshold has to be an integer from 1 to ~b, the number of root keys.",
+                  [Threshold, Max]);
 format_error(cannot_remove_hexpm) ->
     "Cannot remove the default hexpm repository";
 format_error(Reason) ->
@@ -240,7 +273,7 @@ do_add(Name, Url, Args, State) ->
 
     %% Add optional fields
     RepoConfig1 = maybe_add_api_url(RepoConfig0, Url, Args),
-    RepoConfig2 = maybe_add_public_key(RepoConfig1, Args),
+    RepoConfig2 = maybe_add_public_key(maybe_add_root_keys(RepoConfig1, RepoName, Args), Args),
     RepoConfig3 = maybe_fetch_public_key(RepoConfig2, Url, Args),
     RepoConfig4 = maybe_add_auth_key(RepoConfig3, Args),
     RepoConfig5 = maybe_add_oauth_exchange(RepoConfig4, Args),
@@ -267,7 +300,7 @@ do_set(Name, Args, State) ->
     %% Update fields
     RepoConfig0 = maybe_update_url(ExistingConfig, Args),
     RepoConfig1 = maybe_update_api_url(RepoConfig0, Args),
-    RepoConfig2 = maybe_add_public_key(RepoConfig1, Args),
+    RepoConfig2 = maybe_add_public_key(maybe_add_root_keys(RepoConfig1, RepoName, Args), Args),
     RepoConfig3 = maybe_fetch_public_key_for_set(RepoConfig2, Args),
     RepoConfig4 = maybe_add_auth_key(RepoConfig3, Args),
     RepoConfig5 = maybe_add_oauth_exchange(RepoConfig4, Args),
@@ -357,6 +390,11 @@ print_repo_config(Config) ->
             rebar3_hex_io:say("  Public Key: ~ts", [KeyPreview]);
         _ ->
             ok
+    end,
+
+    case rebar3_hex_config:root_keys_summary(Config) of
+        "" -> ok;
+        RootKeys -> rebar3_hex_io:say("  Root Keys: ~ts", [RootKeys])
     end,
 
     %% Print auth key (masked)
@@ -502,7 +540,7 @@ maybe_add_public_key(Config, Args) ->
         Path ->
             case file:read_file(Path) of
                 {ok, PemData} ->
-                    Config#{repo_public_key => PemData};
+                    Config#{repo_public_key => PemData, repo_root_keys => undefined};
                 {error, Reason} ->
                     ?RAISE({invalid_public_key, Path, Reason})
             end
@@ -558,10 +596,123 @@ fetch_and_verify_public_key(Config, Url, ExpectedFingerprint) ->
 verify_and_store_key(Config, PublicKey, ExpectedFingerprint) ->
     case hex_repo:fingerprint_equal(PublicKey, ExpectedFingerprint) of
         true ->
-            Config#{repo_public_key => PublicKey};
+            Config#{repo_public_key => PublicKey, repo_root_keys => undefined};
         false ->
             ActualFingerprint = hex_repo:fingerprint(PublicKey),
             ?RAISE({public_key_mismatch, ExpectedFingerprint, ActualFingerprint})
+    end.
+
+%% A repository has either root keys or a single public key. hex_core does not
+%% read `repo_public_key' while `repo_root_keys' is a list, and rebar3 merges
+%% the stored config over the Hex.pm defaults for the `hexpm' repository. Each
+%% kind of key is therefore stored together with the value that disables the
+%% other one, and root keys are stored with their threshold and lowest key
+%% list version.
+-spec maybe_add_root_keys(map(), binary(), list()) -> map().
+maybe_add_root_keys(Config, RepoName, Args) ->
+    Paths = proplists:get_all_values(root_key, Args),
+    Threshold = proplists:get_value(root_threshold, Args),
+    case {Paths, Threshold} of
+        {[], undefined} ->
+            Config;
+        {[], _} ->
+            check_root_key_option("root-threshold", RepoName, Args),
+            case Config of
+                #{repo_root_keys := [_ | _] = Keys} ->
+                    Config#{repo_root_threshold => root_threshold(Threshold, Keys, Config)};
+                _ ->
+                    ?RAISE(root_threshold_requires_root_keys)
+            end;
+        {_, _} ->
+            check_root_key_option("root-key", RepoName, Args),
+            Keys = unique_root_keys([read_root_key(Path) || Path <- Paths]),
+            maybe_warn_root_keys_unsupported(),
+            Config#{
+                repo_root_keys => Keys,
+                repo_root_threshold => root_threshold(Threshold, Keys, Config),
+                repo_min_key_list_version => maps:get(repo_min_key_list_version, Config, 0),
+                repo_public_key => undefined
+            }
+    end.
+
+-spec check_root_key_option(string(), binary(), list()) -> ok.
+check_root_key_option(Option, RepoName, Args) ->
+    case binary:split(RepoName, <<":">>) of
+        [Parent, _Org] ->
+            ?RAISE({root_key_organization, Option, Parent});
+        _ ->
+            ok
+    end,
+    Conflicts = [{public_key, "public-key"}, {fetch_public_key, "fetch-public-key"}],
+    lists:foreach(
+        fun({Key, Other}) ->
+            case proplists:is_defined(Key, Args) of
+                true -> ?RAISE({root_key_conflict, Option, Other});
+                false -> ok
+            end
+        end,
+        Conflicts
+    ).
+
+-spec read_root_key(string()) -> {binary(), binary()}.
+read_root_key(Path) ->
+    case file:read_file(Path) of
+        {ok, Pem} ->
+            try public_key:pem_decode(Pem) of
+                [{'SubjectPublicKeyInfo', Der, not_encrypted}] ->
+                    case hex_registry:public_key_algorithm(Der) of
+                        {ok, _Algorithm} -> {Der, Pem};
+                        error -> ?RAISE({invalid_root_key, Path, not_a_root_key})
+                    end;
+                _ ->
+                    ?RAISE({invalid_root_key, Path, not_a_root_key})
+            catch
+                error:_ ->
+                    ?RAISE({invalid_root_key, Path, not_a_root_key})
+            end;
+        {error, Reason} ->
+            ?RAISE({invalid_root_key, Path, Reason})
+    end.
+
+-spec unique_root_keys([{binary(), binary()}]) -> [binary()].
+unique_root_keys(Keys) ->
+    {Unique, _Seen} = lists:foldl(
+        fun({Der, Pem}, {Acc, Seen}) ->
+            case lists:member(Der, Seen) of
+                true -> {Acc, Seen};
+                false -> {[Pem | Acc], [Der | Seen]}
+            end
+        end,
+        {[], []},
+        Keys
+    ),
+    lists:reverse(Unique).
+
+%% Without `--root-threshold', a repository that has root keys keeps its
+%% threshold, which has to fit the new number of root keys.
+-spec root_threshold(integer() | undefined, [binary()], map()) -> pos_integer().
+root_threshold(undefined, Keys, #{repo_root_keys := [_ | _], repo_root_threshold := Current}) ->
+    root_threshold(Current, Keys, #{});
+root_threshold(undefined, _Keys, _Config) ->
+    1;
+root_threshold(Threshold, Keys, _Config) when Threshold >= 1, Threshold =< length(Keys) ->
+    Threshold;
+root_threshold(Threshold, Keys, _Config) ->
+    ?RAISE({invalid_root_threshold, Threshold, length(Keys)}).
+
+%% rebar3 fetches the registry, and versions before 3.28.1 ignore root keys.
+-spec maybe_warn_root_keys_unsupported() -> ok.
+maybe_warn_root_keys_unsupported() ->
+    _ = code:ensure_loaded(rebar_hex_key_lists),
+    case erlang:function_exported(rebar_hex_key_lists, config, 2) of
+        true ->
+            ok;
+        false ->
+            rebar_api:warn(
+                "This rebar3 version does not verify a registry with root keys. "
+                "Update to rebar3 3.28.1 or later to use this repository.",
+                []
+            )
     end.
 
 %% @private
