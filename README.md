@@ -158,6 +158,29 @@ in CI.
 
 See the [docs](https://hexdocs.pm/rebar3_hex/rebar3_hex_organization.html) for more information.
 
+### Repositories
+
+The `repo` provider manages the repositories that rebar3 fetches packages from.
+
+```
+$ rebar3 hex repo add myrepo https://myrepo.example.com --auth-key $REPO_KEY
+$ rebar3 hex repo show myrepo
+$ rebar3 hex repo list
+```
+
+rebar3 verifies the registry of a repository with root keys or with a single public key. Hex.pm and its organizations
+use the Hex.pm root keys, and you do not have to configure them. For another repository, give each root key of the
+repository with `--root-key`, and the number of root keys that have to sign with `--root-threshold`:
+
+```
+$ rebar3 hex repo add myrepo https://myrepo.example.com --root-key root1.pem --root-key root2.pem --root-threshold 2
+```
+
+A root key is an ECDSA P-256 or P-384 public key in the PEM format. A repository with root keys needs rebar3 3.28.1 or
+later. For a repository that signs with a single public key, use `--public-key` or `--fetch-public-key`.
+
+See the [docs](https://hexdocs.pm/rebar3_hex/rebar3_hex_repo.html) for more information.
+
 #### Read-Only Repo Key for CI
 
 If you have a private organization or other private repository it is recommended that you use a repo specific

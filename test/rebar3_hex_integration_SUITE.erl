@@ -36,6 +36,7 @@ all() ->
     , org_key_revoke_all_test
     , org_key_list_test
     , org_list_test
+    , org_list_root_keys_test
     , org_bad_command_test
     , build_package_test
     , build_umbrella_package_test
@@ -355,6 +356,19 @@ org_list_test(Config) ->
           app => #{name => "valid"},
           repo_config => #{repo => <<"hexpm:foo">>, name => <<"hexpm:foo">>,
                            repo_name => <<"hexpm">>, repo_organization => <<"foo">>},
+          mocks => [first_auth]
+         },
+    #{rebar_state := State} = Setup = setup_state(P, Config),
+    expects_repo_config(Setup),
+    ?assertMatch({ok, State}, rebar3_hex_organization:do(State)).
+
+org_list_root_keys_test(Config) ->
+    P = #{
+          command => #{provider => rebar3_hex_organization, args => ["list"]},
+          app => #{name => "valid"},
+          repo_config => #{repo => <<"hexpm:foo">>, name => <<"hexpm:foo">>,
+                           repo_name => <<"hexpm">>, repo_organization => <<"foo">>,
+                           repo_public_key => undefined},
           mocks => [first_auth]
          },
     #{rebar_state := State} = Setup = setup_state(P, Config),

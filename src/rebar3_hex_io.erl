@@ -180,7 +180,7 @@ do_open_url(Url) ->
         case os:type() of
             {unix, darwin} -> {"open", [binary_to_list(Url)]};
             {unix, _} -> {"xdg-open", [binary_to_list(Url)]};
-            {win32, _} -> {"cmd", hex_api_oauth:win_cmd_args(binary_to_list(Url))}
+            {win32, _} -> {"rundll32", hex_api_oauth:win_open_args(binary_to_list(Url))}
         end,
     case os:find_executable(Cmd) of
         false ->
