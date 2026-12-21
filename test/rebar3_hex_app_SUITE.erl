@@ -5,7 +5,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 all() ->
-    [get_deps_test, validate_test].
+    [get_deps_test, get_deps_optional_applications_test, validate_test].
 
 get_deps_test(_Config) ->
     Deps =
@@ -53,6 +53,39 @@ get_deps_test(_Config) ->
         ],
 
     ?assertMatch({error, {non_hex_deps, ["verl"]}}, rebar3_hex_app:get_deps(ForbiddenDeps)).
+
+get_deps_optional_applications_test(_Config) ->
+    Deps =
+        [
+            {<<"hex_core">>,
+                {pkg, <<"hex_core">>, <<"0.8.2">>,
+                    <<"48D52F273A54F3E1564E9D4E89731EB4C47629A8C0FC03B88C4098B75AEA55CC">>,
+                    <<"D5E92BD919FC9872FCBCCA1CD13FF094F7BF520EAA29C9D14B674D16A2E1A089">>},
+                0},
+            {<<"my_alias">>,
+                {pkg, <<"verl">>, <<"1.1.1">>,
+                    <<"98F3EC48B943AA4AE8E29742DE86A7CD752513687911FE07D2E00ECDF3107E45">>,
+                    <<"0925E51CD92A0A8BE271765B02430B2E2CFF8AC30EF24D123BD0D58511E8FB18">>},
+                0}
+        ],
+
+    Exp =
+        {ok, [
+            {<<"verl">>, [
+                {<<"app">>, <<"my_alias">>},
+                {<<"optional">>, true},
+                {<<"requirement">>, <<"1.1.1">>}
+            ]},
+            {<<"hex_core">>, [
+                {<<"app">>, <<"hex_core">>},
+                {<<"optional">>, false},
+                {<<"requirement">>, <<"0.8.2">>}
+            ]}
+        ]},
+
+    %% Matches by OTP application name (even when aliased from package name) and
+    %% ignores non-dependency OTP apps listed in optional_applications.
+    ?assertEqual(Exp, rebar3_hex_app:get_deps(Deps, [my_alias, sasl])).
 
 validate_test(_Config) ->
     Exp = {error, #{errors => [{invalid_semver, {some_app, "0.a.1b..0.-foo"}}], warnings => []}},

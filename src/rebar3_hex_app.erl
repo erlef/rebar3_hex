@@ -4,7 +4,7 @@
 %%% ===================================================================
 -module(rebar3_hex_app).
 
--export([vcs_vsn/2, find/2, get_deps/1, validate/1]).
+-export([vcs_vsn/2, find/2, get_deps/1, get_deps/2, validate/1]).
 
 -define(VALIDATIONS, [
     has_semver,
@@ -41,7 +41,11 @@ find(Apps, Name) ->
 
 -spec get_deps(list()) -> {ok, list()} | {error, {non_hex_deps, list()}}.
 get_deps(Deps) ->
-    Top = locks_to_deps(Deps),
+    get_deps(Deps, []).
+
+-spec get_deps(list(), [atom()]) -> {ok, list()} | {error, {non_hex_deps, list()}}.
+get_deps(Deps, OptionalApps) ->
+    Top = locks_to_deps(Deps, OptionalApps),
     Excluded = [rebar_utils:to_list(N) || {N, {T, _, _, _}, 0} <- Deps, T =/= pkg],
     Excluded1 = [rebar_utils:to_list(N) || {N, {T, _, _}, 0} <- Deps, T =/= pkg],
 
@@ -52,14 +56,17 @@ get_deps(Deps) ->
             {error, {non_hex_deps, Forbidden}}
     end.
 
-locks_to_deps(Deps) ->
-    lists:foldl(fun(D, Acc) -> lock_to_dep(D, Acc) end, [], Deps).
+locks_to_deps(Deps, OptionalApps) ->
+    OptionalBins = [atom_to_binary(App, utf8) || App <- OptionalApps],
+    lists:foldl(fun(D, Acc) -> lock_to_dep(D, OptionalBins, Acc) end, [], Deps).
 
-lock_to_dep({A, {pkg, N, V, _, _}, 0}, Acc) ->
-    [{N, [{<<"app">>, A}, {<<"optional">>, false}, {<<"requirement">>, V}]} | Acc];
-lock_to_dep({A, {pkg, N, V, _}, 0}, Acc) ->
-    [{N, [{<<"app">>, A}, {<<"optional">>, false}, {<<"requirement">>, V}]} | Acc];
-lock_to_dep(_, Acc) ->
+lock_to_dep({A, {pkg, N, V, _, _}, 0}, OptionalBins, Acc) ->
+    Optional = lists:member(A, OptionalBins),
+    [{N, [{<<"app">>, A}, {<<"optional">>, Optional}, {<<"requirement">>, V}]} | Acc];
+lock_to_dep({A, {pkg, N, V, _}, 0}, OptionalBins, Acc) ->
+    Optional = lists:member(A, OptionalBins),
+    [{N, [{<<"app">>, A}, {<<"optional">>, Optional}, {<<"requirement">>, V}]} | Acc];
+lock_to_dep(_, _OptionalBins, Acc) ->
     Acc.
 
 -spec validate(app_data()) -> ok | {error, validation_errors()}.
