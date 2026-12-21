@@ -45,6 +45,7 @@ all() ->
     , build_umbrella_docs_bad_name_test
     , build_test
     , publish_test
+    , publish_with_optional_applications_test
     , publish_no_prompt_test
     , publish_package_with_pointless_app_arg_test
     , publish_with_checkouts_warnings_test
@@ -644,6 +645,24 @@ publish_test(Config) ->
     #{rebar_state := State} = Setup = setup_state(P, Config),
     expects_repo_config(Setup),
     ?assertMatch({ok, State}, rebar3_hex_publish:do(State)).
+
+publish_with_optional_applications_test(Config) ->
+    P = #{
+          command => #{provider => rebar3_hex_publish, args => []},
+          app => #{
+              name => "valid_optional",
+              app_src => #{version => "0.1.0", optional_applications => [verl]}
+          },
+          mocks => [publish]
+         },
+    #{rebar_state := State} = Setup = setup_state(P, Config),
+    expects_repo_config(Setup),
+    ?assertMatch({ok, State}, rebar3_hex_publish:do(State)),
+    ?assert(meck:called(
+        rebar3_hex_io,
+        say,
+        ["  Dependencies:~n    ~ts", ["verl 1.1.1 (optional)\n    hex_core 0.8.2"]]
+    )).
 
 publish_no_prompt_test(Config) ->
     P = #{
@@ -1725,6 +1744,7 @@ default_publish_io(#{selected_app := #{name := AppName}, repo := #{name := RepoN
      {"Publishing ~ts ~ts to ~ts",[BinAppName,"0.1.0",RepoName]},
      {"  Description: ~ts",["An OTP application"]},
      {"  Dependencies:~n    ~ts", ["verl 1.1.1\n    hex_core 0.8.2"]},
+     {"  Dependencies:~n    ~ts", ["verl 1.1.1 (optional)\n    hex_core 0.8.2"]},
      {"  Dependencies:~n    ~ts", ["verl ~>1.1.1\n    hex_core ~>0.8.2"]},
      {"  Included files:~n    ~ts", any},
      {"  Licenses: ~ts",["Apache 2.0"]},

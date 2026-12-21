@@ -75,6 +75,11 @@
 %%  <li>
 %%      `build_tools' - List of build tools that can build the package. It's very rare that you need to set this.
 %%  </li>
+%%  <li>
+%%      `optional_applications' - List of OTP application names (atoms) that are optional dependencies. Any top-level
+%%      Hex dependency whose application name appears in this list is marked `optional' in the published Hex package
+%%      metadata.
+%%  </li>
 %% </ul>
 %%
 %% Below is an example :
@@ -404,7 +409,8 @@ create_package(State, Repo, App) ->
     lock_file_exists(State) orelse ?RAISE({create_package, no_lock_file, rebar_state:current_profiles(State)}),
 
     LockDeps = rebar_state:get(State, {locks, default}, []),
-    case rebar3_hex_app:get_deps(LockDeps) of
+    OptionalApps = proplists:get_value(optional_applications, AppDetails, []),
+    case rebar3_hex_app:get_deps(LockDeps, OptionalApps) of
         {ok, TopLevel} ->
             AppDir = rebar_app_info:dir(App),
             Config = rebar_config:consult(AppDir),

@@ -11,6 +11,7 @@ all() ->
         create_package_no_lock_file,
         create_package_with_alias_deps,
         create_package_with_binary_versions,
+        create_package_with_optional_applications_test,
         create_docs_with_no_repo_set,
         create_docs_test,
         create_docs_unknown_provider_test,
@@ -69,6 +70,35 @@ create_package_with_alias_deps(Config) ->
     StubConfig = #{type => app, dir => data_dir(Config), name => "valid", profile => with_alias_deps},
     {State, Repo, App} = test_utils:make_stub(StubConfig),
     {ok, _} = rebar3_hex_build:create_package(State, Repo, App).
+
+create_package_with_optional_applications_test(Config) ->
+    StubConfig = #{
+        type => app,
+        dir => data_dir(Config),
+        name => "valid_optional",
+        app_src => #{version => "0.1.0", optional_applications => [verl, sasl]}
+    },
+    {State, Repo, App} = test_utils:make_stub(StubConfig),
+    {ok, #{metadata := Meta, tarball := Tarball}} = rebar3_hex_build:create_package(State, Repo, App),
+    ?assertMatch(
+        #{
+            <<"requirements">> := #{
+                <<"hex_core">> := #{<<"app">> := <<"hex_core">>, <<"optional">> := false, <<"requirement">> := <<"0.8.2">>},
+                <<"verl">> := #{<<"app">> := <<"verl">>, <<"optional">> := true, <<"requirement">> := <<"1.1.1">>}
+            }
+        },
+        Meta
+    ),
+    {ok, #{metadata := UnpackedMeta}} = hex_tarball:unpack(Tarball, memory),
+    ?assertMatch(
+        #{
+            <<"requirements">> := #{
+                <<"hex_core">> := #{<<"app">> := <<"hex_core">>, <<"optional">> := false, <<"requirement">> := <<"0.8.2">>},
+                <<"verl">> := #{<<"app">> := <<"verl">>, <<"optional">> := true, <<"requirement">> := <<"1.1.1">>}
+            }
+        },
+        UnpackedMeta
+    ).
 
 create_docs_test(Config) ->
     StubConfig = #{type => app, dir => data_dir(Config), name => "valid"},
