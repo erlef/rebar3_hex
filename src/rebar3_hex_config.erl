@@ -16,6 +16,8 @@
         , auth_config/1
         , update_repo_auth_config/3
         , remove_from_auth_config/2
+        , public_key_fingerprint/1
+        , root_keys_summary/1
         ]).
 
 -include("rebar3_hex.hrl").
@@ -109,6 +111,26 @@ set_http_adapter(Repo) ->
 -spec to_hex_config(map()) -> hex_core:config().
 to_hex_config(Repo) ->
     maps:without([name, mirror_of, parent], Repo).
+
+-spec public_key_fingerprint(map()) -> string().
+public_key_fingerprint(#{repo_public_key := Key}) when is_binary(Key) ->
+    hex_repo:fingerprint(Key);
+public_key_fingerprint(_Repo) ->
+    "".
+
+%% Returns the root keys as "2 of 3: SHA256:..., SHA256:...", the threshold
+%% followed by the fingerprints.
+-spec root_keys_summary(map()) -> string().
+root_keys_summary(#{repo_root_keys := [_ | _] = Keys} = Repo) ->
+    Fingerprints = lists:join(", ", [hex_repo:fingerprint(Key) || Key <- Keys]),
+    case maps:get(repo_root_threshold, Repo, undefined) of
+        Threshold when is_integer(Threshold) ->
+            lists:flatten(io_lib:format("~b of ~b: ~ts", [Threshold, length(Keys), Fingerprints]));
+        _ ->
+            lists:flatten(Fingerprints)
+    end;
+root_keys_summary(_Repo) ->
+    "".
 
 parent_repos(State) ->
     Fun = fun(#{name := Name} = Repo, Acc) ->

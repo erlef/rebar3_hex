@@ -349,7 +349,7 @@ revoke_all(State, RepoName) ->
 list_orgs(State) ->
     Resources = rebar_state:resources(State),
     #{repos := Repos} = rebar_resource_v2:find_resource_state(pkg, Resources),
-    Headers = ["Name", "URL", "Public Key"],
+    Headers = ["Name", "URL", "Public Key", "Root Keys"],
     Orgs = lists:foldl(
         fun(#{name := Name} = Repo, Acc) ->
             case binary:split(Name, <<":">>) of
@@ -368,13 +368,13 @@ list_orgs(State) ->
             #{
                 name := Name,
                 api_organization := Org,
-                repo_url := Url,
-                repo_public_key := PubKey
+                repo_url := Url
             } = Repo,
             [
                 binary_to_list(Name),
                 org_url(Org, Url),
-                printable_public_key(PubKey)
+                rebar3_hex_config:public_key_fingerprint(Repo),
+                rebar3_hex_config:root_keys_summary(Repo)
             ]
         end,
         Orgs
@@ -398,31 +398,6 @@ warn_auth_without_key(OrgName) ->
 -spec default_perms(binary()) -> [map()].
 default_perms(OrgName) ->
     [#{<<"domain">> => <<"repository">>, <<"resource">> => OrgName}].
-
--spec printable_public_key(binary()) -> nonempty_string().
-printable_public_key(PubKey) ->
-    [Pem] = public_key:pem_decode(PubKey),
-    Public = public_key:pem_entry_decode(Pem),
-    Hash = crypto:hash(sha256, ssh_encode(Public)),
-    Encoded = string:substr(base64:encode_to_string(Hash), 1, 43),
-    "SHA256:" ++ Encoded.
-
-
--ifdef(OTP_RELEASE). % OTP >= 21
--if(?OTP_RELEASE >= 24).
--spec ssh_encode(binary()) -> binary().
-ssh_encode(InData) ->
-    ssh_file:encode(InData, ssh2_pubkey).
--else. % OTP < 24
--spec ssh_encode(binary()) -> binary().
-ssh_encode(InData) ->
-    public_key:ssh_encode(InData, ssh2_pubkey).
--endif.
--else. % OTP < 21
--spec ssh_encode(binary()) -> binary().
-ssh_encode(InData) ->
-    public_key:ssh_encode(InData, ssh2_pubkey).
--endif.
 
 to_binary(Name) ->
     rebar_utils:to_binary(Name).

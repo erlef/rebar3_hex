@@ -19,14 +19,21 @@ jobs:
         include:
           - otp: 29
             os: ubuntu-24.04
-            rebar3: 3.27.1
+            rebar3: 3.28.1
             dialyzer: true
           - otp: 28
             os: ubuntu-24.04
-            rebar3: 3.27.1
+            rebar3: 3.28.1
           - otp: 27
             os: ubuntu-24.04
             rebar3: 3.27.1
+    services:
+      changeling:
+        image: ghcr.io/hexpm/changeling:3be5cdff0a19ed41ac6d4b08371ed3f271f71dcc@sha256:a1f2bcc9235e93fdaa13066708fe0e402553a4da290939d14ac868d41646f487
+        ports:
+          - 4000:4000
+    env:
+      CHANGELING_URL: http://localhost:4000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
