@@ -113,10 +113,11 @@ write_src_file(Dir, #{name := Name}) ->
     ok = filelib:ensure_dir(Erl),
     ok = ec_file:write(Erl, erl_src_file(Name)).
 
-write_app_src_file(Dir, #{name := Name, app_src := #{version := Vsn}}) ->
+write_app_src_file(Dir, #{name := Name, app_src := #{version := Vsn} = AppSrc}) ->
     Filename = filename:join([Dir, "src", Name ++ ".app.src"]),
     ok = filelib:ensure_dir(Filename),
-    ok = ec_file:write_term(Filename, get_app_metadata(Name, Vsn)).
+    OptionalApps = maps:get(optional_applications, AppSrc, undefined),
+    ok = ec_file:write_term(Filename, get_app_metadata(Name, Vsn, OptionalApps)).
 
 write_lock_file(_, #{profile := no_lock_file}) ->
   "rebar.lock";
@@ -195,8 +196,8 @@ locks(with_git_deps) ->
     ],
     locks(default) ++ Deps.
 
-get_app_metadata(Name, Vsn) ->
-    {application, erlang:list_to_atom(Name), [
+get_app_metadata(Name, Vsn, OptionalApps) ->
+    Base = [
         {description, "An OTP application"},
         {vsn, Vsn},
         {registered, []},
@@ -205,7 +206,12 @@ get_app_metadata(Name, Vsn) ->
         {modules, []},
         {licenses, ["Apache 2.0"]},
         {links, []}
-    ]}.
+    ],
+    Props = case OptionalApps of
+        undefined -> Base;
+        Apps -> Base ++ [{optional_applications, Apps}]
+    end,
+    {application, erlang:list_to_atom(Name), Props}.
 
 
 erl_src_file(Name) ->

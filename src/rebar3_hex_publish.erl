@@ -510,8 +510,13 @@ format_build_tools(BuildTools) ->
     string:join([io_lib:format("~ts", [Tool]) || Tool <- BuildTools], ", ").
 
 format_deps(Deps) ->
-    Res = [rebar_utils:to_list(<<N/binary, " ", V/binary>>) || {N, #{<<"requirement">> := V}} <- Deps],
+    Res = [format_dep(N, M) || {N, M} <- Deps],
     string:join(Res, "\n    ").
+
+format_dep(N, #{<<"requirement">> := V, <<"optional">> := true}) ->
+    rebar_utils:to_list(<<N/binary, " ", V/binary, " (optional)">>);
+format_dep(N, #{<<"requirement">> := V}) ->
+    rebar_utils:to_list(<<N/binary, " ", V/binary>>).
 
 format_licenses(Licenses) ->
     string:join([rebar_utils:to_list(L) || L <- Licenses], ", ").
